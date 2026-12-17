@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>YouBike 2.0 夜間調度車補貨路線規劃 — 貪婪演算法 TSP</title>
+<style>
+:root{
+  --bg:#F8FAFC; --panel:#FFFFFF; --panel2:#F1F5F9; --line:#B4C0D0; --ink:#0F172A; --afill:#B45309; --yellow-t:#B45309;
+  --text:#0F172A; --sub:#334155; --yellow:#D97706; --teal:#0F766E; --magenta:#BE185D; --grey:#64748B;
+  --font:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+  --mono:"Consolas","SF Mono","Menlo","Noto Sans Mono","Courier New",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#CBD5E1;overflow:hidden;font-family:var(--font);color:var(--text)}
+button,select,input{font-family:inherit}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;background:var(--bg);transform-origin:0 0;overflow:hidden;font-size:22px;line-height:1.45}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.y{color:var(--yellow-t)} .t{color:var(--teal)} .m{color:var(--magenta)} .sub{color:var(--sub)}
+
+/* ---------- 頂部：進度條 / 標題 ---------- */
+#prog{position:absolute;left:0;top:0;width:1920px;height:12px;display:flex;gap:4px;z-index:5}
+.seg{position:relative;background:#CBD5E1;overflow:hidden}
+.seg i{position:absolute;inset:0;transform-origin:0 0;transform:scaleX(0);transition:transform .3s}
+#hdr{position:absolute;left:48px;right:48px;top:28px;height:76px;display:flex;align-items:center;justify-content:space-between;z-index:4}
+#hdr .left{display:flex;align-items:baseline;gap:24px}
+#actno{font-size:24px;font-weight:800;color:var(--yellow-t);font-family:var(--mono)}
+#acttitle{font-size:48px;font-weight:800;letter-spacing:.02em}
+
+/* ---------- 場景容器 ---------- */
+.scene{position:absolute;left:0;top:112px;width:1920px;height:968px;padding:6px 48px 24px;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+.scene.on{opacity:1;visibility:visible;transition:opacity .25s}
+.panel{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:18px 24px}
+.panel h3{font-size:24px;font-weight:800;color:var(--yellow-t);margin-bottom:10px}
+.row{display:flex;gap:24px}
+.col{display:flex;flex-direction:column;gap:18px}
+
+/* ---------- 按鈕 / 表單 ---------- */
+.btn{font:800 22px/1 var(--font);color:#fff;background:var(--afill);border:2px solid var(--afill);border-radius:12px;padding:14px 22px;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:#E2E8F0;color:var(--text);border-color:#94A3B8}
+.btn:hover:not(:disabled){filter:brightness(1.12)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.mag{background:var(--magenta);border-color:var(--magenta)}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+select{font:700 22px var(--font);color:var(--text);background:#E2E8F0;border:2px solid #94A3B8;border-radius:12px;padding:11px 14px}
+input[type=range]{accent-color:var(--yellow);height:34px;cursor:pointer}
+kbd{font:700 20px var(--mono);background:#E2E8F0;border:2px solid #94A3B8;border-radius:8px;padding:1px 10px;color:var(--ink)}
+
+/* ---------- 地圖 ---------- */
+.mapbox{position:relative;background:#FFFFFF;border:2px solid var(--line);border-radius:16px;overflow:hidden;flex:none}
+.mapbox svg{display:block}
+.legend{position:absolute;left:12px;bottom:12px;display:grid;grid-template-columns:auto auto;gap:4px 22px;background:rgba(255,255,255,.94);border:2px solid var(--line);border-radius:12px;padding:10px 16px;font-size:20px;color:var(--text)}
+.legend div{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.legend svg{flex:none}
+.node{cursor:default}
+.node.drag{cursor:grab}
+.node .dot{transition:fill .2s,stroke .2s}
+.st-unvisited .dot{fill:#FFFFFF;stroke:#0F172A;stroke-width:3.5}
+.st-current .dot{fill:var(--yellow);stroke:#FFFFFF;stroke-width:3}
+.st-visited .dot{fill:var(--teal);stroke:#FFFFFF;stroke-width:3}
+.node .pulse{fill:none;stroke:var(--yellow);stroke-width:3;opacity:0;transform-box:fill-box;transform-origin:center}
+.st-current .pulse{opacity:.9;animation:pulse 1.6s ease-out infinite}
+@keyframes pulse{0%{transform:scale(1);opacity:.9}100%{transform:scale(2.4);opacity:0}}
+.nname{font:700 22px var(--font);fill:#0F172A;paint-order:stroke;stroke:#FFFFFF;stroke-width:7px;stroke-linejoin:round}
+.nnum{font:800 20px var(--mono);fill:#fff;text-anchor:middle}
+.badge rect{fill:#FEF3C7;stroke:var(--yellow);stroke-width:2}
+.badge text{font:700 18px var(--font);fill:#78350F;text-anchor:middle}
+.e-cand{stroke:var(--grey);stroke-width:3;stroke-dasharray:10 8;fill:none}
+.e-route{stroke:var(--yellow);stroke-width:6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.e-opt{stroke:var(--magenta);stroke-width:5;stroke-dasharray:14 10;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.e-hover{stroke:var(--yellow);stroke-width:7;fill:none;stroke-linecap:round}
+.e-hover.soft{stroke-width:4;opacity:.75}
+.e-pit{stroke:#0F172A;stroke-width:15;fill:none;opacity:.22;stroke-linecap:round}
+.elab rect{fill:#FFFFFF;stroke:#94A3B8;stroke-width:2}
+.elab text{font:700 20px var(--mono);fill:#0F172A}
+.elab.hot rect{fill:var(--afill);stroke:#0F172A}
+.elab.hot text{fill:#fff}
+.elab.opt rect{stroke:var(--magenta)}
+.truck text{font:700 20px var(--font);fill:#0F172A;paint-order:stroke;stroke:#FFFFFF;stroke-width:6px;text-anchor:middle}
+
+/* ---------- 第 1 幕 ---------- */
+#s1 .left{width:740px;display:flex;flex-direction:column;justify-content:center;gap:26px}
+#s1 .tag{font-size:24px;font-weight:800;color:var(--yellow-t);letter-spacing:.04em}
+#s1 h1{font-size:60px;line-height:1.18;font-weight:900}
+#s1 .q{font-size:46px;font-weight:900;line-height:1.3;color:var(--yellow-t);border-left:8px solid var(--yellow);padding-left:22px}
+#s1 ul{list-style:none;display:flex;flex-direction:column;gap:10px;font-size:26px;color:var(--text)}
+#s1 li::before{content:"●";color:var(--teal);margin-right:12px;font-size:18px;vertical-align:2px}
+#s1 .team{font-size:26px;font-weight:700;color:var(--text);margin-top:6px}
+
+/* ---------- 第 2 幕：矩陣 ---------- */
+#mx2{display:grid;grid-template-columns:96px repeat(8,84px);grid-auto-rows:72px;gap:4px}
+.mc{display:flex;align-items:center;justify-content:center;font:800 27px var(--mono);border-radius:8px;border:3px solid transparent;transition:border-color .1s}
+.mh{display:flex;align-items:center;justify-content:center;font:800 22px var(--font);color:var(--text);background:var(--panel2);border-radius:8px;cursor:default}
+.mc.diag{background:repeating-linear-gradient(45deg,#F1F5F9,#F1F5F9 6px,#E2E8F0 6px,#E2E8F0 12px);color:#64748B}
+.mc.hot,.mh.hot{border-color:#0F172A}
+.mc.row{border-color:var(--yellow)} .mh.row{background:#FDE9C8;color:var(--yellow-t)}
+.chipcap{display:inline-block;background:#E6F4F1;border:2px solid var(--teal);color:var(--teal);border-radius:12px;padding:8px 16px;font:700 22px var(--mono)}
+.scale{display:flex;align-items:center;gap:12px;font-size:22px}
+.scale i{display:block;width:260px;height:20px;border-radius:10px;background:linear-gradient(90deg,#FEF3C7,#B45309)}
+
+/* ---------- 第 3 幕 ---------- */
+#pseudo{font:600 21px/1.55 var(--mono)}
+.rcol{flex:none;width:710px;min-width:0}
+.pl{white-space:pre;padding:2px 10px;border-left:6px solid transparent;border-radius:4px;color:#1E293B}
+.pl.hl{background:rgba(217,119,6,.16);border-left-color:var(--yellow);color:var(--ink)}
+.pl.dim{opacity:.5}
+.stat{display:grid;grid-template-columns:1.25fr 1fr .8fr;gap:12px}
+.stat .box{background:var(--panel2);border-radius:12px;padding:8px 14px}
+.stat .lb{font-size:20px;color:var(--sub)}
+.stat .vl{font:800 34px var(--mono);line-height:1.2}
+#s3cur{font-family:var(--font)}
+#s3crumb{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:22px;font-weight:700;min-height:68px}
+#s3crumb span.b{background:#E6F4F1;border:2px solid var(--teal);color:var(--teal);border-radius:8px;padding:0 10px}
+#s3crumb span.b.cur{background:var(--afill);border-color:var(--afill);color:#fff}
+#s3crumb span.ar{color:var(--sub)}
+.crow{display:grid;grid-template-columns:42px 1fr 90px;align-items:center;font-size:22px;padding:2px 12px;border-radius:8px;border:2px solid transparent}
+.crow .rk{color:var(--sub);font-family:var(--mono)}
+.crow .tm{font:800 24px var(--mono);text-align:right}
+.crow.pick{background:var(--afill);color:#fff;border-color:var(--ink)}
+.crow.pick .rk{color:#fff}
+.empty{color:var(--sub);font-size:22px;padding:6px 4px}
+#s3done{display:none;background:#E6F4F1;border:2px solid var(--teal);color:var(--teal);border-radius:12px;padding:6px 14px;font-weight:800;font-size:24px}
+#s3done.show{display:block}
+.ctl{display:flex;align-items:center;gap:12px}
+.speed{display:flex;align-items:center;gap:10px;font-size:22px}
+.speed b{font-family:var(--mono);width:56px}
+
+/* ---------- 第 4 幕 ---------- */
+#s4bars{position:relative;height:576px}
+.brow{position:absolute;left:0;right:0;height:64px;display:grid;grid-template-columns:172px 1fr 76px 190px;align-items:center;gap:12px;cursor:pointer;border-radius:10px;border:2px solid transparent;padding:0 8px;transition:top .6s cubic-bezier(.3,.7,.2,1)}
+.brow:hover{background:#F1F5F9}
+.brow.sel{border-color:var(--ink)}
+.brow .bl{font-weight:700;font-size:22px}
+.brow .bt{height:34px;background:#E2E8F0;border-radius:8px;overflow:hidden}
+.brow .bf{height:100%;width:0;background:#64748B;border-radius:8px;transition:width .35s}
+.brow .bv{font:800 26px var(--mono);text-align:right}
+.brow .tagb{visibility:hidden;font:800 20px var(--font);background:var(--afill);color:#fff;border-radius:999px;padding:3px 12px;text-align:center;white-space:nowrap}
+.brow.best .bf{background:var(--yellow)} .brow.best .bv{color:var(--yellow-t)} .brow.best .tagb{visibility:visible}
+.brow.pend .bv{color:var(--sub)}
+@media (prefers-reduced-motion:reduce){.brow,.brow .bf{transition:none}}
+
+/* ---------- 第 5 幕 ---------- */
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:10px 18px}
+.card .lb{font-size:20px;color:var(--sub)}
+.card .vl{font:800 46px/1.15 var(--mono)}
+.card .vl small{font:700 22px var(--mono);color:var(--sub)}
+.pbar{height:18px;background:#E2E8F0;border-radius:9px;overflow:hidden;border:2px solid var(--line)}
+.pbar i{display:block;height:100%;width:0;background:var(--magenta)}
+.cons{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.cons .panel{padding:12px 20px}
+.cons h4{font-size:30px;font-weight:900;margin-bottom:2px}
+.cons p{font-size:24px;color:var(--text)}
+.pitinfo{background:#FCE7F3;border:2px solid var(--magenta);border-radius:12px;padding:10px 16px;font-size:22px;display:none}
+.pitinfo.show{display:block}
+
+/* ---------- 第 6 幕 ---------- */
+.big3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.big3 .panel{padding:12px 24px}
+.big3 .nm{font-size:26px;font-weight:900}
+.big3 .op{font:800 44px/1.2 var(--mono)}
+.big3 .tt{font:800 36px/1.25 var(--font)}
+.nval{font:900 56px var(--mono);color:var(--yellow-t);width:110px;text-align:center}
+
+/* ---------- 第 7 幕 ---------- */
+#mx7{display:grid;grid-template-columns:78px repeat(8,84px);grid-auto-rows:66px;gap:4px}
+#mx7 .mh{font-size:20px}
+.mi{width:100%;height:100%;font:800 25px var(--mono);text-align:center;color:var(--ink);background:#F1F5F9;border:3px solid transparent;border-radius:8px}
+.mi:read-only{background:#E2E8F0;color:#64748B}
+.mi.bad{border-color:#DC2626;background:#FEE2E2}
+.mi.ok{border-color:var(--teal)}
+#s7msg{min-height:34px;font-size:22px;font-weight:700}
+#s7msg.err{color:#B91C1C}
+#s7msg.good{color:var(--teal)}
+.res{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:24px}
+.res b{color:var(--sub);font-weight:700}
+
+/* ---------- 第 8 幕 ---------- */
+#s8tbl{width:100%;border-collapse:collapse;font-size:21px}
+#s8tbl td,#s8tbl th{white-space:nowrap}
+#s8tbl th{font-size:20px;color:var(--sub);text-align:left;padding:4px 6px;border-bottom:2px solid var(--line)}
+#s8tbl td{padding:9px 6px;border-bottom:1px solid #E2E8F0}
+#s8tbl td.n{font:800 26px var(--mono);text-align:right}
+#s8tbl tr.best td{background:rgba(217,119,6,.16);color:var(--ink)}
+#s8tbl tr.best td.n{color:var(--yellow-t)}
+#s8term{background:#0F172A;border:2px solid #94A3B8;border-radius:12px;padding:14px 20px;font:600 20px/1.4 var(--mono);color:#D8FFE8;white-space:pre;overflow:hidden;height:100%}
+#s8tbl td.py{text-align:center;font:800 26px var(--mono);color:var(--sub)}
+#s8tbl td.py.ok{color:var(--teal)}
+#s8tbl td.py.bad{color:#B91C1C}
+.okline{font-size:30px;font-weight:900;color:var(--teal)}
+.okline.warn{color:var(--yellow-t);font-size:24px}
+.close3{display:grid;grid-template-columns:1fr 1fr 1fr 190px;gap:16px}
+.close3 .panel{padding:12px 20px;font-size:24px;font-weight:700}
+.close3 .qa{display:flex;align-items:center;justify-content:center;font:900 52px var(--mono);color:#fff;background:var(--afill);border-radius:16px}
+
+/* ---------- 說明浮層 ---------- */
+#help{position:absolute;inset:0;background:rgba(248,250,252,.96);z-index:20;display:none;align-items:center;justify-content:center}
+#help.show{display:flex}
+#help .box{background:var(--panel);border:2px solid var(--yellow);border-radius:20px;padding:30px 48px;font-size:26px;min-width:1000px}
+#help h2{font-size:44px;margin-bottom:14px;color:var(--yellow-t)}
+#help .kv{display:grid;grid-template-columns:260px 1fr;gap:8px 20px;align-items:center}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* 觸控裝置（手機／平板沒有方向鍵）：左右滑動換幕；直拿時提示橫拿 */
+#rotate{display:none}
+@media (pointer:coarse){
+  html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;touch-action:none}
+}
+@media (pointer:coarse) and (orientation:portrait){#rotate{display:block;position:fixed;left:0;right:0;top:12%;text-align:center;font:700 18px sans-serif;color:#0F172A}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="prog"></div>
+  <div id="hdr">
+    <div class="left"><span id="actno"></span><h2 id="acttitle"></h2></div>
+  </div>
+
+  <!-- 第 1 幕：情境 -->
+  <section class="scene" id="s1"><div class="row" style="height:100%;gap:36px">
+    <div class="left">
+      <div class="tag">計算機演算法 期末專題 ｜ 題目 10 ｜ 第 15 章 貪婪演算法</div>
+      <h1>YouBike 2.0<br>夜間調度車補貨路線規劃</h1>
+      <div class="q">一台車、8 個站、<br>怎麼繞最省時？</div>
+      <ul id="s1facts"></ul>
+      <div class="team">組員 A / B / C</div>
+    </div>
+    <div id="map1"></div>
+  </div></section>
+
+  <!-- 第 2 幕：矩陣 -->
+  <section class="scene" id="s2"><div class="row" style="height:100%;gap:28px">
+    <div id="map2"></div>
+    <div class="col" style="gap:14px">
+      <div id="mx2"></div>
+      <div class="scale"><span>短</span><i></i><span>長</span><span class="mono sub" id="s2range"></span></div>
+      <div class="chipcap">二維陣列 matrix[i][j]，對稱、對角線為 0</div>
+      <div class="sub" style="font-size:22px">滑鼠移到格子或站點試試看 → 地圖上的路段會亮起<br>資料：OpenStreetMap 路網開車時間 ×1.5（估計市區停等）</div>
+    </div>
+  </div></section>
+
+  <!-- 第 3 幕：貪婪逐步動畫 -->
+  <section class="scene" id="s3"><div class="row" style="height:100%;gap:24px">
+    <div class="col" style="gap:14px">
+      <div id="map3"></div>
+      <div class="ctl">
+        <select id="s3start" aria-label="起點"></select>
+        <button class="btn ghost" id="s3reset" title="重來 (R)">⏮ 重來</button>
+        <button class="btn ghost" id="s3prev" title="上一步">◀ 上一步</button>
+        <button class="btn" id="s3next" title="下一步 (空白鍵)">▶ 下一步</button>
+        <button class="btn ghost" id="s3auto" title="自動播放 (P)">⏯ 自動</button>
+        <div class="speed"><span>速度</span><input type="range" id="s3speed" min="0.5" max="2" step="0.25" value="1" aria-label="速度"><b id="s3speedv">1.0x</b></div>
+      </div>
+    </div>
+    <div class="col rcol" style="gap:14px">
+      <div class="panel"><h3>偽碼（目前執行的行會亮起）</h3><div id="pseudo"></div></div>
+      <div class="panel" style="flex:1">
+        <div class="stat">
+          <div class="box"><div class="lb">目前站點</div><div class="vl y" id="s3cur">—</div></div>
+          <div class="box"><div class="lb">累計時間（分）</div><div class="vl mono" id="s3total">0</div></div>
+          <div class="box"><div class="lb">步數 k / n</div><div class="vl mono" id="s3k">0/8</div></div>
+        </div>
+        <div style="margin:10px 0 4px;font-size:20px;color:var(--sub)">已拜訪順序</div>
+        <div id="s3crumb"></div>
+        <div id="s3done"></div>
+        <div style="margin:8px 0 2px;font-size:20px;color:var(--sub)" id="s3candtitle">候選清單</div>
+        <div id="s3cand"></div>
+      </div>
+    </div>
+  </div></section>
+
+  <!-- 第 4 幕：八個起點 -->
+  <section class="scene" id="s4"><div class="row" style="height:100%;gap:28px">
+    <div class="col" style="gap:14px">
+      <div id="map4"></div>
+      <div class="ctl"><button class="btn" id="s4run">▶ 全部執行（空白鍵）</button><span id="s4info" class="sub" style="font-size:22px">每個起點約 0.4 秒；點右邊長條可重播該路線</span></div>
+    </div>
+    <div class="col" style="flex:1;gap:14px">
+      <div class="panel" style="flex:1"><h3>各起點總行車時間（分鐘）</h3><div id="s4bars"></div></div>
+      <div class="chipcap" style="align-self:flex-start">全起點測試 = 執行 n 次貪婪，O(n³)</div>
+    </div>
+  </div></section>
+
+  <!-- 第 5 幕：貪婪 vs 暴力 -->
+  <section class="scene" id="s5"><div class="col" style="height:100%;gap:14px">
+    <div class="row" style="gap:24px">
+      <div id="map5"></div>
+      <div class="col" style="flex:1;gap:12px">
+        <div class="ctl"><select id="s5start" aria-label="起點"></select><button class="btn" id="s5run">▶ 暴力枚舉</button><button class="btn mag" id="s5pit">⚠ 看貪婪在哪裡踩坑</button></div>
+        <div><div class="pbar"><i id="s5prog"></i></div><div class="mono sub" id="s5progtxt" style="font-size:20px;margin-top:2px">尚未執行（固定起點，7! = 5,040 種）</div></div>
+        <div class="cards">
+          <div class="card"><div class="lb">貪婪總時間</div><div class="vl y" id="c5g">—</div></div>
+          <div class="card"><div class="lb">最佳總時間（暴力）</div><div class="vl m" id="c5o">—</div></div>
+          <div class="card"><div class="lb">差距</div><div class="vl" id="c5d">—</div></div>
+          <div class="card"><div class="lb">計算次數：貪婪 vs 暴力</div><div class="vl" id="c5n" style="font-size:34px">—</div></div>
+        </div>
+        <div class="pitinfo" id="s5pitinfo"></div>
+      </div>
+    </div>
+    <div class="cons">
+      <div class="panel"><h4 class="y">① 貪婪快</h4><p id="s5c1"></p></div>
+      <div class="panel"><h4 class="t">② 通常夠好</h4><p id="s5c2"></p></div>
+      <div class="panel"><h4 class="m">③ 但不保證最佳</h4><p id="s5c3"></p></div>
+    </div>
+    <div style="font-size:26px;font-weight:800;text-align:center" class="y">站點一多，暴力法根本算不完 → 實務上接受「近似最佳解」</div>
+  </div></section>
+
+  <!-- 第 6 幕：複雜度 -->
+  <section class="scene" id="s6"><div class="col" style="height:100%;gap:14px">
+    <div class="ctl" style="gap:22px"><span style="font-size:28px;font-weight:800">站點數 n</span><input type="range" id="s6n" min="5" max="20" step="1" value="8" style="width:700px" aria-label="站點數 n"><div class="nval" id="s6nv">8</div><span id="s6msg" style="font-size:26px;font-weight:800"></span></div>
+    <div class="big3">
+      <div class="panel"><div class="nm y">單起點貪婪 O(n²)</div><div class="op" id="s6o1"></div><div class="tt" id="s6t1"></div></div>
+      <div class="panel"><div class="nm t">全起點貪婪 O(n³)</div><div class="op" id="s6o2"></div><div class="tt" id="s6t2"></div></div>
+      <div class="panel"><div class="nm m">暴力枚舉 O((n−1)!)</div><div class="op" id="s6o3"></div><div class="tt" id="s6t3"></div></div>
+    </div>
+    <div class="panel" style="flex:1;padding:10px 14px"><div id="s6chart"></div></div>
+    <div class="sub" style="font-size:20px">估算假設：電腦每秒 10⁸ 次運算；縱軸為運算次數（對數座標）</div>
+  </div></section>
+
+  <!-- 第 7 幕：沙盒 -->
+  <section class="scene" id="s7"><div class="row" style="height:100%;gap:24px">
+    <div class="col" style="gap:12px">
+      <div id="map7"></div>
+      <div class="panel" style="flex:1;padding:12px 20px"><div class="res" id="s7res"></div></div>
+    </div>
+    <div class="col" style="flex:1;gap:10px">
+      <div id="mx7"></div>
+      <div class="ctl" style="flex-wrap:wrap;gap:10px">
+        <button class="btn" id="s7rand">🎲 隨機產生</button>
+        <button class="btn ghost" id="s7reset">還原預設資料</button>
+        <button class="btn ghost" id="s7recalc">依座標重算矩陣</button>
+        <button class="btn ghost" id="s7export">匯出 JSON</button>
+      </div>
+      <div id="s7msg">點格子直接改分鐘數（自動同步對稱格）；拖曳左邊站點可移動位置</div>
+    </div>
+  </div></section>
+
+  <!-- 第 8 幕：Python 對照 -->
+  <section class="scene" id="s8"><div class="col" style="height:100%;gap:14px">
+    <div class="row" style="gap:24px;flex:1;min-height:0">
+      <div class="panel" style="width:930px"><h3>網頁算出的 8 個起點結果</h3><table id="s8tbl"></table></div>
+      <div class="col" style="flex:1;gap:8px;min-width:0"><div style="font-size:20px;color:var(--sub)">終端機：執行 tsp_greedy.py（回放真實執行輸出）</div><div style="position:relative;flex:1;min-height:0"><div id="s8term"></div><button class="btn" id="s8run" style="position:absolute;right:14px;top:12px;padding:10px 16px;font-size:20px">▶ 執行 Demo（空白鍵）</button></div></div>
+    </div>
+    <div id="s8ok" class="okline"></div>
+    <div class="close3">
+      <div class="panel" id="s8c1"></div><div class="panel" id="s8c2"></div><div class="panel" id="s8c3"></div><div class="qa">Q &amp; A</div>
+    </div>
+  </div></section>
+
+  <div id="help"><div class="box">
+    <h2>快捷鍵</h2>
+    <div class="kv">
+      <kbd>←</kbd><span>上一幕</span><kbd>→</kbd><span>下一幕</span><kbd>1</kbd><span>~ <kbd>8</kbd> 直接跳到該幕</span>
+      <kbd>空白鍵</kbd><span>第 3 幕＝下一步；第 4 幕＝全部執行；第 5 幕＝暴力枚舉；第 8 幕＝執行 Python Demo</span>
+      <kbd>P</kbd><span>第 3 幕：自動播放／暫停</span>
+      <kbd>R</kbd><span>重來（重設目前這一幕的進度）</span>
+      <kbd>F</kbd><span>全螢幕</span>
+      <kbd>?</kbd><span>顯示／關閉本說明（Esc 也可關閉）</span>
+    </div>
+  </div></div>
+</div>
+<div id="rotate">請將手機橫著拿，畫面會比較大</div>
+<script>
+/* ==== DATA:BEGIN ==================================================
+   集中設定區：要改資料、改規則，只需要動這一段（或在第 7 幕沙盒操作後匯出 JSON）
+   ================================================================== */
+const CONFIG = {
+  RETURN_TO_START: true,   // 貨車最後是否開回出發站（網頁、Python、報告必須一致）
+};
+const DATA = {
+  // x / y 是示意圖座標（0~100），不是真實地圖；shortage = 該站缺車數
+  stations: [
+    { id: 0, name: "台北車站", short: "北車", x: 45, y: 55, shortage: 8  },
+    { id: 1, name: "西門",     short: "西門", x: 30, y: 68, shortage: 12 },
+    { id: 2, name: "中山",     short: "中山", x: 48, y: 32, shortage: 6  },
+    { id: 3, name: "民權西路", short: "民權", x: 30, y: 18, shortage: 9  },
+    { id: 4, name: "忠孝復興", short: "忠孝", x: 68, y: 52, shortage: 14 },
+    { id: 5, name: "市政府",   short: "市府", x: 92, y: 58, shortage: 5  },
+    { id: 6, name: "大安",     short: "大安", x: 72, y: 78, shortage: 11 },
+    { id: 7, name: "公館",     short: "公館", x: 46, y: 92, shortage: 7  },
+  ],
+  // 8×8 行車時間（分鐘）：對稱、對角線為 0；matrix[i][j] = 站 i 開到站 j 所需分鐘
+  // 來源：OpenStreetMap 路網（OSRM）開車時間，來回平均後 ×1.5（估計市區紅綠燈與停等），四捨五入
+  matrix: [
+    [0, 3, 3, 6, 5, 9, 7, 9],
+    [3, 0, 5, 8, 9, 12, 10, 10],
+    [3, 5, 0, 5, 8, 12, 10, 11],
+    [6, 8, 5, 0, 11, 15, 12, 14],
+    [5, 9, 8, 11, 0, 6, 5, 10],
+    [9, 12, 12, 15, 6, 0, 8, 12],
+    [7, 10, 10, 12, 5, 8, 0, 9],
+    [9, 10, 11, 14, 10, 12, 9, 0]
+  ],
+};
+/* ==== DATA:END ==== */
+
+/* ==== ALGO:BEGIN ==================================================
+   演算法（純函式）：不碰 DOM、不讀全域狀態，方便單獨測試與截圖放進報告
+   ================================================================== */
+
+/**
+ * 貪婪法（最近鄰居）：從 start 出發，每一步都去「目前站點到未拜訪站點中最近的」。
+ * 平手時取編號較小者（Python 版同規則，結果才會一致）。
+ * 回傳 steps 讓畫面可以逐步重播：每步含候選清單（已由近到遠排序）與被選中的站。
+ */
+function greedyFrom(start, matrix, returnToStart = CONFIG.RETURN_TO_START) {
+  const n = matrix.length;
+  const visited = new Set([start]);
+  const path = [start];
+  const steps = [];
+  let current = start;
+  let total = 0;
+  let ops = 0;                                   // 比較次數：每步掃描所有未拜訪站
+  while (visited.size < n) {                     // while 還有未拜訪站點
+    const candidates = [];
+    for (let j = 0; j < n; j++) {
+      if (!visited.has(j)) candidates.push({ id: j, time: matrix[current][j] });
+    }
+    ops += candidates.length;
+    candidates.sort((a, b) => a.time - b.time || a.id - b.id);   // 由近到遠
+    const next = candidates[0];                  // next ← 未拜訪中 time[current][·] 最小者
+    total += next.time;                          // total ← total + time[current][next]
+    steps.push({ from: current, to: next.id, time: next.time, candidates, isReturn: false });
+    visited.add(next.id);
+    path.push(next.id);
+    current = next.id;                           // current ← next
+  }
+  if (returnToStart) {                           // total ← total + time[current][start]
+    const t = matrix[current][start];
+    total += t;
+    steps.push({ from: current, to: start, time: t, candidates: [{ id: start, time: t }], isReturn: true });
+  }
+  return { start, path, steps, total, ops, returnToStart };
+}
+
+/** 全起點測試：每個站點都當一次起點各跑一次貪婪（n 次 × O(n²) = O(n³)），挑總時間最短者。 */
+function allStarts(matrix, returnToStart = CONFIG.RETURN_TO_START) {
+  const runs = matrix.map((_, s) => greedyFrom(s, matrix, returnToStart));
+  let best = 0;
+  runs.forEach((r, s) => { if (r.total < runs[best].total) best = s; });   // 平手取編號小者
+  const order = runs.map((_, s) => s).sort((a, b) => runs[a].total - runs[b].total || a - b);
+  return { runs, best, order };
+}
+
+/** 下一個字典序排列（原地）；沒有下一個時回傳 false。 */
+function nextPermutation(a) {
+  let i = a.length - 2;
+  while (i >= 0 && a[i] >= a[i + 1]) i--;
+  if (i < 0) return false;
+  let j = a.length - 1;
+  while (a[j] <= a[i]) j--;
+  [a[i], a[j]] = [a[j], a[i]];
+  for (let l = i + 1, r = a.length - 1; l < r; l++, r--) [a[l], a[r]] = [a[r], a[l]];
+  return true;
+}
+
+/**
+ * 暴力枚舉（產生器版）：固定起點，其餘 (n-1)! 種排列逐一計算。
+ * 每算完 batch 條就 yield 一次進度，讓畫面有機會更新，不會卡住主執行緒。
+ */
+function* bruteSteps(matrix, start = 0, returnToStart = CONFIG.RETURN_TO_START, batch = 500) {
+  const n = matrix.length;
+  const perm = [];
+  for (let i = 0; i < n; i++) if (i !== start) perm.push(i);   // 已是遞增 → 字典序起點
+  let total = 1;
+  for (let k = 2; k <= n - 1; k++) total *= k;                  // (n-1)!
+  let done = 0, bestTotal = Infinity, bestPath = null;
+  do {
+    let t = 0, cur = start;
+    for (let k = 0; k < perm.length; k++) { t += matrix[cur][perm[k]]; cur = perm[k]; }
+    if (returnToStart) t += matrix[cur][start];
+    if (t < bestTotal) { bestTotal = t; bestPath = [start, ...perm]; }   // 嚴格小於 → 平手保留先出現者
+    done++;
+    if (done % batch === 0 && done < total) yield { done, total, total_best: bestTotal, path: bestPath, finished: false };
+  } while (nextPermutation(perm));
+  yield { done, total, total_best: bestTotal, path: bestPath, finished: true };
+}
+
+/** 暴力枚舉（同步版）：一次算完，回傳最佳解。 */
+function bruteForce(matrix, start = 0, returnToStart = CONFIG.RETURN_TO_START) {
+  let last;
+  for (const p of bruteSteps(matrix, start, returnToStart, Infinity)) last = p;
+  return { start, path: last.path, total: last.total_best, count: last.done };
+}
+/* ==== ALGO:END ==== */
+
+/* Python 預先跑好的輸出（tsp_greedy.py），第 8 幕用來比對 */
+const PY_REF = {"returnToStart": true, "runs": [{"start": 0, "path": [0, 1, 2, 3, 4, 6, 5, 7], "total": 58}, {"start": 1, "path": [1, 0, 2, 3, 4, 6, 5, 7], "total": 57}, {"start": 2, "path": [2, 0, 1, 3, 4, 6, 5, 7], "total": 61}, {"start": 3, "path": [3, 2, 0, 1, 4, 6, 5, 7], "total": 59}, {"start": 4, "path": [4, 0, 1, 2, 3, 6, 5, 7], "total": 60}, {"start": 5, "path": [5, 4, 0, 1, 2, 3, 6, 7], "total": 57}, {"start": 6, "path": [6, 4, 0, 1, 2, 3, 7, 5], "total": 57}, {"start": 7, "path": [7, 0, 1, 2, 3, 4, 6, 5], "total": 58}], "best": 1, "brute": {"start": 0, "path": [0, 2, 3, 1, 7, 6, 5, 4], "total": 54, "count": 5040}};
+const PY_TEXT = "=== 貪婪法：每個站點當起點（回到起點：是）===\r\n起點 0 台北車站：0→1→2→3→4→6→5→7→0  共 58 分\r\n起點 1 西門：1→0→2→3→4→6→5→7→1  共 57 分  ← 最佳出發站\r\n起點 2 中山：2→0→1→3→4→6→5→7→2  共 61 分\r\n起點 3 民權西路：3→2→0→1→4→6→5→7→3  共 59 分\r\n起點 4 忠孝復興：4→0→1→2→3→6→5→7→4  共 60 分\r\n起點 5 市政府：5→4→0→1→2→3→6→7→5  共 57 分\r\n起點 6 大安：6→4→0→1→2→3→7→5→6  共 57 分\r\n起點 7 公館：7→0→1→2→3→4→6→5→7  共 58 分\r\n\r\n最佳出發站：1 西門（57 分）\r\n路線：西門→北車→中山→民權→忠孝→大安→市府→公館→西門\r\n\r\n=== 暴力枚舉（固定起點 台北車站，共 5040 種）===\r\n最佳解：0→2→3→1→7→6→5→4→0  共 54 分\r\n  起點 0 貪婪 58 分，比最佳多 7.4%\r\n  起點 1 貪婪 57 分，比最佳多 5.6%\r\n  起點 2 貪婪 61 分，比最佳多 13.0%\r\n  起點 3 貪婪 59 分，比最佳多 9.3%\r\n  起點 4 貪婪 60 分，比最佳多 11.1%\r\n  起點 5 貪婪 57 分，比最佳多 5.6%\r\n  起點 6 貪婪 57 分，比最佳多 5.6%\r\n  起點 7 貪婪 58 分，比最佳多 7.4%";
+
+/* =====================================================================
+   畫面程式（與上面的純函式分開）：工具、狀態、地圖元件、導覽
+   ===================================================================== */
+(function () {
+'use strict';
+
+/* ---------- 小工具 ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const NS = 'http://www.w3.org/2000/svg';
+function mk(ns, tag, attrs, kids) {
+  const e = ns ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.setAttribute('class', v);
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids || []) e.append(c);
+  return e;
+}
+const h = (tag, attrs, ...kids) => mk(false, tag, attrs, kids);
+const sv = (tag, attrs, ...kids) => mk(true, tag, attrs, kids);
+const clone = o => JSON.parse(JSON.stringify(o));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** 矩陣熱度色：時間短＝淺灰、時間長＝深琥珀；回傳底色與對比足夠的文字色 */
+const heatColor = (v, lo, hi) => {
+  const t = hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0, a = [254, 243, 199], b = [180, 83, 9];
+  return { bg: `rgb(${a.map((x, k) => Math.round(x + (b[k] - x) * t))})`, fg: t > 0.75 ? '#FFFFFF' : '#0F172A' };
+};
+const fmt = v => Number(v).toLocaleString('en-US');
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => RM.matches;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+/** 可被打斷的補間動畫：cancel() 停在原地、finish() 直接跳到最終狀態 */
+function tween(dur, fn, done) {
+  let raf = 0, finished = false, t0 = 0;
+  const api = {
+    cancel() { cancelAnimationFrame(raf); finished = true; },
+    finish() { if (finished) return; finished = true; cancelAnimationFrame(raf); fn(1); done && done(); },
+    get active() { return !finished; },
+  };
+  if (reduced() || dur <= 0) { finished = true; fn(1); done && done(); return api; }
+  const tick = now => {
+    if (finished) return;
+    if (!t0) t0 = now;
+    const t = Math.min(1, (now - t0) / dur);
+    fn(ease(t));
+    if (t < 1) raf = requestAnimationFrame(tick); else { finished = true; done && done(); }
+  };
+  raf = requestAnimationFrame(tick);
+  return api;
+}
+/** 數字滾動：用等寬字型，滾動時不會抖 */
+const rolls = new WeakMap();
+function setNum(el, v) { const p = rolls.get(el); p && p.cancel(); el.textContent = v; }
+function rollTo(el, to, dur = 450) {
+  const p = rolls.get(el); p && p.cancel();
+  const from = parseInt(el.textContent, 10) || 0;
+  if (from === to) { el.textContent = to; return; }
+  rolls.set(el, tween(dur, t => { el.textContent = Math.round(from + (to - from) * t); }));
+}
+
+/* ---------- 全域狀態 ---------- */
+const DEFAULT = clone(DATA);           // 預設資料（還原用）
+const S = { data: clone(DATA), act: 1, speed: 1 };
+const N = () => S.data.stations.length;
+const nm = i => S.data.stations[i].name;
+const sh = i => S.data.stations[i].short || nm(i).slice(0, 2);
+const RET = () => CONFIG.RETURN_TO_START;
+const scenes = {};                      // 1..8 → 場景物件
+const maps = [];
+
+/** 目前資料的分析結果（快取）：全起點貪婪、各起點的暴力最佳解、差距、陷阱起點 */
+let _an = null;
+function analysis() {
+  if (_an) return _an;
+  const m = S.data.matrix, ret = RET();
+  const A = allStarts(m, ret), cache = {};
+  const brute = s => cache[s] || (cache[s] = bruteForce(m, s, ret));
+  const gap = s => (A.runs[s].total - brute(s).total) / brute(s).total;
+  let trap = 0;
+  A.runs.forEach((_, s) => { if (gap(s) > gap(trap) + 1e-12) trap = s; });
+  _an = { ...A, brute, gap, trap };
+  return _an;
+}
+function dataChanged() {
+  _an = null;
+  Object.values(scenes).forEach(sc => sc.refresh && sc.refresh());
+}
+/** 一條路線的所有邊（含回程） */
+function routeIds(path, ret = RET()) { return ret ? [...path, path[0]] : [...path]; }
+/** 路線中最長的一段（平手取後面那段）→ 貪婪的「踩坑邊」 */
+function pitEdge(run) {
+  let best = null;
+  run.steps.forEach((s, k) => { if (!best || s.time >= best.time) best = { ...s, k }; });
+  return best;
+}
+
+/* ---------- 地圖圖例 ---------- */
+function legendHTML(opt) {
+  const ic = {
+    un: '<svg width="30" height="24"><circle cx="15" cy="12" r="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="3.5"/></svg>',
+    cur: '<svg width="30" height="24"><circle cx="15" cy="12" r="11" fill="none" stroke="#D97706" stroke-width="2" opacity=".6"/><circle cx="15" cy="12" r="7" fill="#D97706" stroke="#FFFFFF" stroke-width="2"/></svg>',
+    vis: '<svg width="30" height="24"><circle cx="15" cy="12" r="8" fill="#0F766E" stroke="#FFFFFF" stroke-width="3"/></svg>',
+    cand: '<svg width="30" height="24"><line x1="1" y1="12" x2="29" y2="12" stroke="#64748B" stroke-width="3" stroke-dasharray="7 5"/></svg>',
+    route: '<svg width="30" height="24"><line x1="1" y1="12" x2="29" y2="12" stroke="#D97706" stroke-width="6" stroke-linecap="round"/></svg>',
+    opt: '<svg width="30" height="24"><line x1="1" y1="12" x2="29" y2="12" stroke="#BE185D" stroke-width="5" stroke-dasharray="9 6"/></svg>',
+  };
+  const it = (i, t) => `<div>${ic[i]}<span>${t}</span></div>`;
+  return it('un', '未拜訪') + it('cand', '候選邊') + it('cur', '目前位置') + it('route', '已走路線') + it('vis', '已拜訪') + (opt ? it('opt', '最佳解') : '');
+}
+
+/* ---------- 地圖元件（SVG，座標以像素為單位，字級才準） ---------- */
+class MapView {
+  constructor(host, o = {}) {
+    Object.assign(this, {
+      W: 1000, H: 700, padX: 90, padY: 80, draggable: false, badges: false, legend: true, opt: false,
+      truckLabel: false, onHoverNode: null, onMove: null,
+      dirs: { 0: 'l', 1: 'l', 2: 'r', 3: 'l', 4: 't', 5: 't', 6: 'r', 7: 'b' },
+    }, o);
+    this.host = host;
+    host.classList.add('mapbox');
+    host.style.width = this.W + 'px'; host.style.height = this.H + 'px';
+    const svg = this.svg = sv('svg', { viewBox: `0 0 ${this.W} ${this.H}`, width: this.W, height: this.H, role: 'img', 'aria-label': '台北示意圖' });
+    this.L = {};
+    for (const k of ['grid', 'opt', 'route', 'cand', 'hover', 'nodes', 'truck']) svg.append(this.L[k] = sv('g', { class: 'L-' + k }));
+    host.append(svg);
+    this.drawGrid(); this.buildNodes(); this.buildTruck(); this.placeTruck({ x: -200, y: -200 }, false);
+    if (this.legend) host.append(h('div', { class: 'legend', html: legendHTML(this.opt) }));
+    this.layout();
+    maps.push(this);
+  }
+  /** 資料座標 (0~100) → 像素 */
+  P(i) {
+    const s = S.data.stations[i];
+    return { x: this.padX + s.x / 100 * (this.W - 2 * this.padX), y: this.padY + s.y / 100 * (this.H - 2 * this.padY) };
+  }
+  drawGrid() {
+    const g = this.L.grid, W = this.W, H = this.H;
+    g.append(sv('path', { d: `M ${.05 * W},${H} C ${.1 * W},${.7 * H} ${.03 * W},${.4 * H} ${.2 * W},0`, fill: 'none', stroke: '#E0ECF7', 'stroke-width': 30, 'stroke-linecap': 'round' }));
+    for (let x = 80; x < W; x += 80) g.append(sv('line', { x1: x, y1: 0, x2: x, y2: H, stroke: '#E2E8F0', 'stroke-width': 1.5 }));
+    for (let y = 80; y < H; y += 80) g.append(sv('line', { x1: 0, y1: y, x2: W, y2: y, stroke: '#E2E8F0', 'stroke-width': 1.5 }));
+  }
+  buildNodes() {
+    this.nodes = []; this.numEls = []; this.badgeEls = [];
+    S.data.stations.forEach((st, i) => {
+      const g = sv('g', { class: 'node st-unvisited' + (this.draggable ? ' drag' : ''), 'data-i': i });
+      const d = this.dirs[i] || 'r', B = this.badges;
+      let nx = 0, ny = 0, an = 'middle', bx = 0, by = 0;
+      if (d === 't') { ny = B ? -58 : -28; by = -50; }
+      else if (d === 'b') { ny = B ? 80 : 46; by = 24; }
+      else if (d === 'l') { an = 'end'; nx = -28; ny = B ? -2 : 7; bx = -28 - 41; by = 8; }
+      else { an = 'start'; nx = 28; ny = B ? -2 : 7; bx = 28 + 41; by = 8; }
+      g.append(sv('circle', { class: 'pulse', r: 18 }), sv('circle', { class: 'dot', r: 16 }));
+      const num = sv('text', { class: 'nnum', y: 7 }); g.append(num); this.numEls.push(num);
+      g.append(sv('text', { class: 'nname', x: nx, y: ny, 'text-anchor': an }, document.createTextNode(st.name)));
+      if (B) {
+        const t = sv('text', { y: 19 }, document.createTextNode(`缺 ${st.shortage} 台`));
+        const bg = sv('g', { class: 'badge', transform: `translate(${bx},${by})` }, sv('rect', { x: -41, y: 0, width: 82, height: 26, rx: 13 }), t);
+        g.append(bg); this.badgeEls.push(t);
+      }
+      g.addEventListener('mouseenter', () => this.onHoverNode && this.onHoverNode(i));
+      g.addEventListener('mouseleave', () => this.onHoverNode && this.onHoverNode(null));
+      if (this.draggable) {
+        g.addEventListener('pointerdown', e => { g.setPointerCapture(e.pointerId); this._drag = i; e.preventDefault(); });
+        g.addEventListener('pointermove', e => {
+          if (this._drag !== i) return;
+          const pt = this.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+          const q = pt.matrixTransform(this.svg.getScreenCTM().inverse());
+          const s = S.data.stations[i];
+          s.x = Math.round(clamp((q.x - this.padX) / (this.W - 2 * this.padX) * 100, 0, 100) * 10) / 10;
+          s.y = Math.round(clamp((q.y - this.padY) / (this.H - 2 * this.padY) * 100, 0, 100) * 10) / 10;
+          this.layout(); this.onMove && this.onMove(i);
+        });
+        const up = () => { this._drag = null; };
+        g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+      }
+      this.L.nodes.append(g); this.nodes.push(g);
+    });
+  }
+  buildTruck() {
+    const g = this.truck = sv('g', { class: 'truck' });
+    const st = { stroke: '#0F172A', 'stroke-width': 3, 'stroke-linejoin': 'round' };
+    g.append(
+      sv('rect', { x: -26, y: -18, width: 32, height: 26, rx: 3, fill: '#FFFFFF', ...st }),
+      sv('path', { d: 'M6,-11 h13 l10,11 v8 h-23z', fill: '#D97706', ...st }),
+      sv('circle', { cx: -13, cy: 10, r: 6.5, fill: '#0F172A', stroke: '#FFFFFF', 'stroke-width': 3 }),
+      sv('circle', { cx: 17, cy: 10, r: 6.5, fill: '#0F172A', stroke: '#FFFFFF', 'stroke-width': 3 }));
+    if (this.truckLabel) g.append(sv('text', { y: 42 }, document.createTextNode('調度車')));
+    this.L.truck.append(g);
+  }
+  layout() {
+    this.nodes.forEach((g, i) => { const p = this.P(i); g.setAttribute('transform', `translate(${p.x},${p.y})`); });
+    S.data.stations.forEach((st, i) => { if (this.badgeEls[i]) this.badgeEls[i].textContent = `缺 ${st.shortage} 台`; });
+  }
+  setState(i, st) { this.nodes[i].setAttribute('class', `node st-${st}` + (this.draggable ? ' drag' : '')); }
+  setAll(st) { this.nodes.forEach((_, i) => this.setState(i, st)); }
+  setNum(i, v) { this.numEls[i].textContent = v == null ? '' : v; }
+  clearNums() { this.numEls.forEach(t => { t.textContent = ''; }); }
+  clear(...layers) { (layers.length ? layers : ['opt', 'route', 'cand', 'hover']).forEach(k => this.L[k].replaceChildren()); }
+  line(layer, a, b, cls) {
+    const A = this.P(a), B = this.P(b);
+    const l = sv('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y, class: cls, pathLength: 1000 });
+    this.L[layer].append(l); return l;
+  }
+  label(layer, x, y, text, cls = '') {
+    const w = [...String(text)].reduce((a, c) => a + (c.charCodeAt(0) > 0x2e80 ? 21 : 12), 20);   // 中文字較寬
+    const g = sv('g', { class: 'elab ' + cls, transform: `translate(${x},${y})` },
+      sv('rect', { x: -w / 2, y: -15, width: w, height: 30, rx: 8 }),
+      sv('text', { y: 7, 'text-anchor': 'middle' }, document.createTextNode(text)));
+    this.L[layer].append(g); return g;
+  }
+  edgeLabel(layer, a, b, text, cls = '', t = 0.5) {
+    const A = this.P(a), B = this.P(b);
+    return this.label(layer, A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, text, cls);
+  }
+  /** 一串站點連成折線（close=true 則連回第一站） */
+  poly(layer, ids, cls, close) {
+    const pts = (close ? [...ids, ids[0]] : ids).map(i => this.P(i));
+    const d = pts.map((p, k) => (k ? 'L' : 'M') + p.x + ',' + p.y).join(' ');
+    const p = sv('path', { d, class: cls, pathLength: 1000 });
+    this.L[layer].append(p); return p;
+  }
+  progress(el, p) {
+    if (p >= 1) { el.style.strokeDasharray = ''; el.style.strokeDashoffset = ''; return; }
+    el.style.strokeDasharray = '1000'; el.style.strokeDashoffset = String(1000 * (1 - p));
+  }
+  hoverEdge(i, j) {
+    this.clear('hover');
+    if (i === j) return;
+    this.line('hover', i, j, 'e-hover');
+    this.edgeLabel('hover', i, j, S.data.matrix[i][j] + ' 分', 'hot');
+  }
+  hoverNode(i) {
+    this.clear('hover');
+    if (i == null) return;
+    S.data.stations.forEach((_, j) => {
+      if (j === i) return;
+      this.line('hover', i, j, 'e-hover soft');
+      this.edgeLabel('hover', i, j, String(S.data.matrix[i][j]), '', 0.5);
+    });
+  }
+  placeTruck(p, off = true) { this.truck.setAttribute('transform', `translate(${p.x + (off ? 36 : 0)},${p.y + (off ? -36 : 0)})`); }
+  truckAt(i) { this.placeTruck(this.P(i)); }
+  truckLerp(a, b, t) {
+    const A = this.P(a), B = this.P(b);
+    this.placeTruck({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
+  }
+}
+
+/* ---------- 導覽：幕、進度條、快捷鍵 ---------- */
+const ACTS = [
+  { t: '情境', seg: 0 }, { t: '建模：行車時間矩陣', seg: 0 },
+  { t: '貪婪演算法逐步動畫', seg: 1 }, { t: '八個起點自動比較', seg: 1 }, { t: '貪婪 vs 暴力', seg: 1 }, { t: '複雜度成長', seg: 1 },
+  { t: '互動沙盒 Demo', seg: 2 }, { t: 'Python 對照與結論', seg: 2 },
+];
+const SEGS = [
+  { name: '建模', end: 90, color: '#0F766E', grow: 1.5 },
+  { name: '演算法', end: 300, color: '#D97706', grow: 3.5 },
+  { name: 'Demo', end: 420, color: '#BE185D', grow: 2 },
+];
+const stage = $('#stage');
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `scale(${s})`;
+  stage.style.left = (innerWidth - 1920 * s) / 2 + 'px';
+  stage.style.top = (innerHeight - 1080 * s) / 2 + 'px';
+}
+addEventListener('resize', fit); fit();
+// 觸控：左右滑動換幕（往左滑＝下一幕）。從輸入框、滑桿、選單或可拖曳站點開始的滑動不算。
+let swipe = null;
+addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  swipe = e.touches.length === 1 && !e.target.closest('input, select, #map7 .node, #help') ? { x: t.clientX, y: t.clientY } : null;
+}, { passive: true });
+addEventListener('touchend', e => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft', bubbles: true }));
+}, { passive: true });
+
+const prog = $('#prog');
+SEGS.forEach(s => prog.append(h('div', { class: 'seg', style: `flex:${s.grow}` }, h('i', { style: `background:${s.color}` }))));
+
+function updateProgress() {
+  SEGS.forEach((s, si) => {
+    const idx = ACTS.map((a, k) => a.seg === si ? k + 1 : 0).filter(Boolean);
+    const lo = idx[0], hi = idx[idx.length - 1];
+    const f = S.act > hi ? 1 : S.act < lo ? 0 : (S.act - lo + 1) / (hi - lo + 1);
+    prog.children[si].firstChild.style.transform = `scaleX(${f})`;
+  });
+}
+function go(k) {
+  k = clamp(k, 1, 8);
+  if (k === S.act && scenes[k].shown) return;
+  const old = scenes[S.act];
+  if (old && old.shown) { old.shown = false; old.onHide && old.onHide(); $('#s' + S.act).classList.remove('on'); }
+  S.act = k;
+  $('#s' + k).classList.add('on');
+  $('#actno').textContent = `第 ${k} 幕`;
+  $('#acttitle').textContent = ACTS[k - 1].t;
+  history.replaceState(null, '', '#' + k);
+  updateProgress();
+  scenes[k].shown = true;
+  scenes[k].onShow && scenes[k].onShow();
+}
+
+/* 快捷鍵（在輸入框 / 下拉選單裡打字時停用） */
+const typing = t => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+const help = $('#help');
+addEventListener('keydown', e => {
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key;
+  if (key === 'Escape') { help.classList.remove('show'); return; }
+  if (key === '?' || (key === '/' && e.shiftKey)) { help.classList.toggle('show'); return; }
+  const k = key.toLowerCase();
+  const sc = scenes[S.act];
+  if (key === 'ArrowRight') go(S.act + 1);
+  else if (key === 'ArrowLeft') go(S.act - 1);
+  else if (/^[1-8]$/.test(key)) go(+key);
+  else if (key === ' ') { e.preventDefault(); sc.primary && sc.primary(); }
+  else if (k === 'p') sc.auto && sc.auto();
+  else if (k === 'r') sc.reset && sc.reset();
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); }
+  else return;
+  if (key.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => { if (e.key === ' ' && !typing(e.target)) e.preventDefault(); });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
+addEventListener('hashchange', () => { const k = parseInt(location.hash.slice(1), 10); if (k >= 1 && k <= 8 && k !== S.act) go(k); });
+
+/* =====================================================================
+   第 1 幕：情境
+   ===================================================================== */
+scenes[1] = {
+  init() {
+    this.map = new MapView($('#map1'), { W: 1060, H: 810, padX: 110, padY: 110, badges: true, truckLabel: true });
+    this.refresh();
+  },
+  refresh() {
+    const m = this.map; m.layout();
+    m.placeTruck({ x: m.W - 120, y: m.H - 100 }, false);
+    const sum = S.data.stations.reduce((a, s) => a + s.shortage, 0);
+    $('#s1facts').replaceChildren(
+      h('li', {}, `深夜，${N()} 個捷運站周邊站點缺車（共缺 ${sum} 台）`),
+      h('li', {}, `調度貨車要巡迴 ${N()} 站補車${RET() ? '，最後回到出發站' : ''}`),
+      h('li', {}, '用貪婪演算法規劃拜訪順序，並試遍每個起點'));
+  },
+  onShow() { this.refresh(); },
+};
+
+/* =====================================================================
+   第 2 幕：建模——行車時間矩陣
+   ===================================================================== */
+scenes[2] = {
+  init() {
+    this.map = new MapView($('#map2'), { W: 990, H: 900, padX: 100, padY: 110 });
+    this.map.onHoverNode = i => this.hoverStation(i);
+    this.refresh();
+  },
+  heat(v, lo, hi) { return heatColor(v, lo, hi); },
+  refresh() {
+    const m = S.data.matrix, n = N(), g = $('#mx2');
+    this.map.layout();
+    let lo = 1e9, hi = 0;
+    m.forEach((row, i) => row.forEach((v, j) => { if (i !== j) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+    $('#s2range').textContent = `${lo} ~ ${hi} 分鐘`;
+    g.replaceChildren(h('div'));
+    this.colH = []; this.rowH = []; this.cells = [];
+    for (let j = 0; j < n; j++) {
+      const c = h('div', { class: 'mh' }, sh(j));
+      c.addEventListener('mouseenter', () => this.hoverStation(j)); c.addEventListener('mouseleave', () => this.hoverStation(null));
+      g.append(c); this.colH.push(c);
+    }
+    for (let i = 0; i < n; i++) {
+      const r = h('div', { class: 'mh' }, sh(i));
+      r.addEventListener('mouseenter', () => this.hoverStation(i)); r.addEventListener('mouseleave', () => this.hoverStation(null));
+      g.append(r); this.rowH.push(r); this.cells.push([]);
+      for (let j = 0; j < n; j++) {
+        const hc = this.heat(m[i][j], lo, hi);
+        const c = h('div', { class: 'mc' + (i === j ? ' diag' : ''), style: i === j ? '' : `background:${hc.bg};color:${hc.fg}` }, String(m[i][j]));
+        if (i !== j) {
+          c.addEventListener('mouseenter', () => this.hoverCell(i, j)); c.addEventListener('mouseleave', () => this.hoverCell(null));
+        }
+        g.append(c); this.cells[i].push(c);
+      }
+    }
+  },
+  clearHover() {
+    this.cells.forEach(r => r.forEach(c => c.classList.remove('hot', 'row')));
+    this.colH.concat(this.rowH).forEach(c => c.classList.remove('hot', 'row'));
+    this.map.clear('hover');
+  },
+  hoverCell(i, j) {
+    this.clearHover();
+    if (i == null) return;
+    this.cells[i][j].classList.add('hot'); this.cells[j][i].classList.add('hot');
+    this.rowH[i].classList.add('hot'); this.colH[j].classList.add('hot');
+    this.rowH[j].classList.add('hot'); this.colH[i].classList.add('hot');
+    this.map.hoverEdge(i, j);
+  },
+  hoverStation(i) {
+    this.clearHover();
+    if (i == null) return;
+    for (let k = 0; k < N(); k++) { this.cells[i][k].classList.add('row'); this.cells[k][i].classList.add('row'); }
+    this.rowH[i].classList.add('row'); this.colH[i].classList.add('row');
+    this.map.hoverNode(i);
+  },
+  onShow() { this.map.layout(); },
+  onHide() { this.clearHover(); },
+};
+
+/* =====================================================================
+   第 3 幕：貪婪逐步動畫（全場重點）
+   每一步 = 候選 → 選擇 → 移動 三個子階段；每一步都存快照，「上一步」直接還原快照
+   ===================================================================== */
+const PSEUDO = [
+  'current ← start',
+  'while 還有未拜訪站點:',
+  '    next ← 未拜訪中 time[current][·] 最小者',
+  '    total ← total + time[current][next]',
+  '    current ← next',
+  'total ← total + time[current][start]  // 若需回到起點',
+];
+scenes[3] = {
+  idx: 0, target: 0, busy: false, seqH: null, autoOn: false, autoT: 0,
+  init() {
+    this.map = new MapView($('#map3'), { W: 1090, H: 790, padX: 110, padY: 100 });
+    const pe = $('#pseudo');
+    this.pl = PSEUDO.map(t => { const d = h('div', { class: 'pl' }, t); pe.append(d); return d; });
+    if (!RET()) this.pl[5].classList.add('dim');
+    const sel = $('#s3start');
+    S.data.stations.forEach((s, i) => sel.append(h('option', { value: i }, `起點：${s.name}`)));
+    sel.addEventListener('change', () => this.reset());
+    $('#s3reset').addEventListener('click', () => this.reset());
+    $('#s3prev').addEventListener('click', () => this.prev());
+    $('#s3next').addEventListener('click', () => this.next());
+    $('#s3auto').addEventListener('click', () => this.auto());
+    $('#s3speed').addEventListener('input', e => { S.speed = +e.target.value; $('#s3speedv').textContent = S.speed.toFixed(1) + 'x'; });
+    this.reset();
+  },
+  refresh() { this.reset(); },
+  /* 以目前選的起點重新計算整條路線與每一步的快照 */
+  reset() {
+    this.stopAuto(); this.cancelSeq();
+    this.start = +$('#s3start').value || 0;
+    this.run = greedyFrom(this.start, S.data.matrix, RET());
+    const r = this.run, n = N();
+    this.snap = [{ current: this.start, visited: [this.start], total: 0 }];
+    let tot = 0;
+    r.steps.forEach((st, k) => {
+      tot += st.time;
+      this.snap.push({ current: st.to, visited: r.path.slice(0, Math.min(k + 2, n)), total: tot });
+    });
+    this.K = r.steps.length;
+    this.idx = 0; this.target = 0;
+    this.map.layout();
+    this.applyState(0);
+  },
+  /* 把畫面完整重畫成「第 idx 步完成後」的樣子（快照還原，也是動畫跳到最終狀態的做法） */
+  applyState(idx) {
+    const r = this.run, m = this.map, sn = this.snap[idx];
+    m.clear(); m.L.cand.style.opacity = 1;
+    m.nodes.forEach((_, i) => m.setState(i, i === sn.current ? 'current' : sn.visited.includes(i) ? 'visited' : 'unvisited'));
+    for (let k = 0; k < idx; k++) m.line('route', r.steps[k].from, r.steps[k].to, 'e-route');
+    for (let k = 0; k < idx; k++) m.edgeLabel('route', r.steps[k].from, r.steps[k].to, r.steps[k].time);
+    m.truckAt(sn.current);
+    // 狀態面板
+    $('#s3cur').textContent = nm(sn.current);
+    setNum($('#s3total'), sn.total);
+    $('#s3k').textContent = `${idx}/${this.K}`;
+    const list = sn.visited.slice();
+    const fin = idx === this.K && RET();
+    const cb = $('#s3crumb'); cb.replaceChildren();
+    list.forEach((id, k) => {
+      if (k) cb.append(h('span', { class: 'ar' }, '→'));
+      cb.append(h('span', { class: 'b' + (!fin && k === list.length - 1 ? ' cur' : '') }, nm(id)));
+    });
+    if (fin) { cb.append(h('span', { class: 'ar' }, '→'), h('span', { class: 'b cur' }, nm(this.start))); }
+    const d = $('#s3done');
+    d.classList.toggle('show', idx === this.K);
+    d.textContent = `✔ 完成！總行車時間 ${sn.total} 分${RET() ? '（含回程）' : ''}`;
+    if (idx === 0) {
+      $('#s3candtitle').textContent = '候選清單';
+      $('#s3cand').replaceChildren(h('div', { class: 'empty' }, `按「▶ 下一步」：列出從 ${nm(this.start)} 出發的所有候選，挑最近的`));
+    } else this.renderCand(r.steps[idx - 1], r.steps[idx - 1].to);
+    this.hl(idx === 0 ? [0] : idx === this.K ? (RET() ? [5] : [1]) : [1]);
+  },
+  renderCand(st, pick) {
+    const kk = this.run.steps.indexOf(st) + 1;
+    $('#s3candtitle').textContent = st.isReturn ? `第 ${kk} 步：全部拜訪完 → 回到起點` : `第 ${kk} 步候選（從 ${nm(st.from)} 出發，由近到遠）`;
+    const box = $('#s3cand'); box.replaceChildren();
+    st.candidates.forEach((c, i) => box.append(h('div', { class: 'crow' + (pick === c.id ? ' pick' : '') },
+      h('span', { class: 'rk' }, st.isReturn ? '↩' : String(i + 1)), h('span', {}, nm(c.id)), h('span', { class: 'tm' }, c.time + ' 分'))));
+  },
+  hl(lines) { this.pl.forEach((d, i) => d.classList.toggle('hl', lines.includes(i))); },
+  /* 簡單的階段序列器：每階段一個補間；被打斷時由 skip() 直接畫出最終狀態 */
+  runSeq(phases, done) {
+    let i = 0;
+    const step = () => {
+      if (i >= phases.length) { this.seqH = null; done(); return; }
+      const p = phases[i++];
+      p.start && p.start();
+      this.seqH = tween(p.dur / S.speed, t => p.update && p.update(t), () => { p.end && p.end(); step(); });
+    };
+    this.busy = true; step();
+  },
+  cancelSeq() { if (this.seqH) this.seqH.cancel(); this.seqH = null; this.busy = false; },
+  skip() { if (!this.busy) return; this.cancelSeq(); this.idx = this.target; this.applyState(this.idx); },
+  playStep() {
+    const idx = this.idx, st = this.run.steps[idx], m = this.map, self = this;
+    this.target = idx + 1;
+    const cand = [];
+    let chosen = null;
+    this.runSeq([
+      { dur: 650,   // ① 候選：從目前站點拉虛線到所有未拜訪站
+        start() {
+          m.clear('cand', 'hover'); m.L.cand.style.opacity = 0;
+          st.candidates.forEach(c => cand.push({ c, l: m.line('cand', st.from, c.id, 'e-cand') }));
+          st.candidates.forEach((c, i) => { cand[i].lab = m.edgeLabel('cand', st.from, c.id, c.time); });
+          self.renderCand(st, null); self.hl(st.isReturn ? [5] : [1, 2]);
+        },
+        update(t) { m.L.cand.style.opacity = t; } },
+      { dur: 550,   // ② 選擇：最短那條轉成黃色實線，其他虛線淡出
+        start() {
+          self.renderCand(st, st.to); self.hl(st.isReturn ? [5] : [3]);
+          chosen = m.line('route', st.from, st.to, 'e-route'); m.progress(chosen, 0);
+          cand.forEach(e => { if (e.c.id === st.to) e.l.style.opacity = 0; });
+        },
+        update(t) {
+          m.progress(chosen, t);
+          cand.forEach(e => { if (e.c.id !== st.to) { e.l.style.opacity = 1 - t; e.lab.style.opacity = 1 - t; } });
+        } },
+      { dur: 600,   // ③ 移動：調度車沿實線開過去，累計時間滾動更新
+        start() {
+          self.hl(st.isReturn ? [5] : [4]); m.setState(st.from, 'visited');
+          rollTo($('#s3total'), self.snap[idx + 1].total, 450 / S.speed);
+        },
+        update(t) { m.truckLerp(st.from, st.to, t); } },
+    ], () => {
+      this.idx = this.target; this.busy = false; this.applyState(this.idx);
+      if (this.autoOn) {
+        if (this.idx >= this.K) { this.autoOn = false; this.autoBtn(); }
+        else this.autoT = setTimeout(() => { if (this.autoOn && !this.busy) this.playStep(); }, 450 / S.speed);
+      }
+    });
+  },
+  next() {
+    this.stopAuto();
+    if (this.busy) this.skip();        // 連按：先把上一步直接跳到最終狀態，不排隊
+    if (this.idx < this.K) this.playStep();
+  },
+  prev() {
+    this.stopAuto();
+    if (this.busy) { this.cancelSeq(); this.applyState(this.idx); return; }
+    if (this.idx > 0) { this.idx--; this.applyState(this.idx); }
+  },
+  autoBtn() { $('#s3auto').textContent = this.autoOn ? '⏸ 暫停' : '⏯ 自動'; },
+  stopAuto() { clearTimeout(this.autoT); if (this.autoOn) { this.autoOn = false; this.autoBtn(); } },
+  auto() {
+    if (this.autoOn) { this.stopAuto(); return; }
+    if (this.idx >= this.K && !this.busy) this.reset();
+    this.autoOn = true; this.autoBtn();
+    if (!this.busy) this.playStep();
+  },
+  primary() { this.next(); },
+  onShow() { this.map.layout(); if (!this.busy) this.applyState(this.idx); },
+};
+
+/* =====================================================================
+   第 4 幕：八個起點自動比較
+   ===================================================================== */
+scenes[4] = {
+  running: false, sorted: false, sel: null, timer: 0, tw: null,
+  init() {
+    this.map = new MapView($('#map4'), { W: 920, H: 790, padX: 100, padY: 100 });
+    $('#s4run').addEventListener('click', () => this.primary());
+    this.buildRows();
+    this.reset();
+  },
+  buildRows() {
+    const box = $('#s4bars'); box.replaceChildren(); this.rows = [];
+    S.data.stations.forEach((s, i) => {
+      const r = h('div', { class: 'brow pend', 'data-s': i },
+        h('div', { class: 'bl' }, s.name), h('div', { class: 'bt' }, h('div', { class: 'bf' })),
+        h('div', { class: 'bv mono' }, '—'), h('div', { class: 'tagb' }, '★ 最佳出發站'));
+      r.addEventListener('click', () => this.replay(i));
+      box.append(r); this.rows.push(r);
+    });
+  },
+  refresh() { this.map.layout(); this.reset(); },
+  reset() {
+    clearTimeout(this.timer); this.tw && this.tw.cancel();
+    this.running = false; this.sorted = false; this.sel = null;
+    this.rows.forEach((r, i) => {
+      r.className = 'brow pend'; r.style.top = i * 72 + 'px';
+      r.querySelector('.bf').style.width = '0'; r.querySelector('.bv').textContent = '—';
+      r.querySelector('.bl').textContent = nm(i);
+    });
+    const m = this.map; m.layout(); m.clear(); m.setAll('unvisited'); m.clearNums(); m.placeTruck({ x: -200, y: -200 }, false);
+    $('#s4run').textContent = '▶ 全部執行（空白鍵）';
+    $('#s4info').textContent = '每個起點約 0.4 秒；跑完後點右邊長條可重播該路線';
+  },
+  showRoute(s, animate, cb) {
+    const A = analysis(), r = A.runs[s], m = this.map;
+    this.tw && this.tw.cancel();
+    m.clear('route'); m.setAll('visited'); m.setState(s, 'current'); m.clearNums();
+    r.path.forEach((id, k) => m.setNum(id, k + 1));
+    const p = m.poly('route', r.path, 'e-route', RET());
+    $('#s4info').textContent = `起點 ${nm(s)}：${routeIds(r.path).map(sh).join('→')}　共 ${r.total} 分`;
+    if (animate) this.tw = tween(340, t => m.progress(p, t), cb);
+    else { m.progress(p, 1); this.tw = null; cb && cb(); }
+  },
+  fillRow(s) {
+    const A = analysis(), mx = Math.max(...A.runs.map(r => r.total)), r = this.rows[s];
+    r.classList.remove('pend');
+    r.querySelector('.bf').style.width = (A.runs[s].total / mx * 100) + '%';
+    r.querySelector('.bv').textContent = A.runs[s].total;
+  },
+  primary() {
+    if (this.running) { this.finishAll(); return; }
+    this.reset(); this.running = true;
+    $('#s4run').textContent = '⏩ 跳到結果（空白鍵）';
+    this.runOne(0);
+  },
+  runOne(s) {
+    if (!this.running) return;
+    if (s >= N()) { this.finishSorted(); return; }
+    this.showRoute(s, true, () => { this.fillRow(s); this.timer = setTimeout(() => this.runOne(s + 1), 60); });
+  },
+  finishAll() {
+    clearTimeout(this.timer); this.tw && this.tw.cancel();
+    for (let s = 0; s < N(); s++) this.fillRow(s);
+    this.finishSorted();
+  },
+  finishSorted() {
+    const A = analysis();
+    this.running = false; this.sorted = true;
+    A.order.forEach((s, rank) => { this.rows[s].style.top = rank * 72 + 'px'; });
+    this.rows[A.best].classList.add('best');
+    this.sel = A.best;
+    this.rows.forEach((r, i) => r.classList.toggle('sel', i === A.best));
+    this.showRoute(A.best, false);
+    $('#s4info').textContent = `最佳出發站：${nm(A.best)}，共 ${A.runs[A.best].total} 分（${routeIds(A.runs[A.best].path).map(sh).join('→')}）`;
+    $('#s4run').textContent = '↻ 重新執行（空白鍵）';
+  },
+  replay(s) {
+    if (this.running || !this.sorted) return;
+    this.sel = s; this.rows.forEach((r, i) => r.classList.toggle('sel', i === s));
+    this.showRoute(s, true);
+  },
+  onShow() { this.map.layout(); },
+};
+
+/* =====================================================================
+   第 5 幕：貪婪 vs 暴力
+   ===================================================================== */
+const fact = n => { let f = 1; for (let k = 2; k <= n; k++) f *= k; return f; };
+scenes[5] = {
+  start: 0, bs: { status: 'idle' }, job: 0, pit: false, pitWanted: false,
+  init() {
+    this.map = new MapView($('#map5'), { W: 1000, H: 690, padX: 100, padY: 90, opt: true });
+    const sel = $('#s5start');
+    S.data.stations.forEach((s, i) => sel.append(h('option', { value: i }, `起點：${s.name}`)));
+    sel.addEventListener('change', () => this.setStart(+sel.value, true));
+    $('#s5run').addEventListener('click', () => this.primary());
+    $('#s5pit').addEventListener('click', () => this.pitFlow());
+    this.start = analysis().best; sel.value = this.start;
+    this.render();
+  },
+  refresh() {
+    this.cancelJob(); this.bs = { status: 'idle' }; this.pit = false; this.pitWanted = false;
+    this.start = analysis().best; $('#s5start').value = this.start; this.render();
+  },
+  reset() { this.cancelJob(); this.bs = { status: 'idle' }; this.pit = false; this.pitWanted = false; this.render(); },
+  cancelJob() { cancelAnimationFrame(this.job); this.job = 0; },
+  setStart(s, autoRun) {
+    this.cancelJob(); this.start = s; $('#s5start').value = s;
+    this.bs = { status: 'idle' }; this.pit = false;
+    this.render();
+    if (autoRun) this.runBrute();
+  },
+  /* 暴力枚舉：產生器分批計算，每個畫面影格只算 90 條就讓出主執行緒，不會卡住畫面 */
+  runBrute() {
+    this.cancelJob();
+    const total = fact(N() - 1);
+    this.bs = { status: 'running', done: 0, total, cpu: 0 };
+    const gen = bruteSteps(S.data.matrix, this.start, RET(), reduced() ? Infinity : 90);
+    const w0 = performance.now();
+    const tick = () => {
+      const a = performance.now(), r = gen.next().value;
+      this.bs.cpu += performance.now() - a;
+      this.bs.done = r.done;
+      if (r.finished) {
+        Object.assign(this.bs, { status: 'done', total_best: r.total_best, path: r.path, wall: performance.now() - w0 });
+        if (this.pitWanted) { this.pit = true; this.pitWanted = false; }
+      } else this.job = requestAnimationFrame(tick);
+      this.render();
+    };
+    this.job = requestAnimationFrame(tick);
+  },
+  primary() {
+    if (this.bs.status === 'running') {        // 再按一次 → 直接算完
+      this.cancelJob();
+      const b = bruteForce(S.data.matrix, this.start, RET());
+      Object.assign(this.bs, { status: 'done', done: b.count, total_best: b.total, path: b.path, wall: this.bs.cpu });
+      if (this.pitWanted) { this.pit = true; this.pitWanted = false; }
+      this.render(); return;
+    }
+    this.pit = false; this.runBrute();
+  },
+  pitFlow() {
+    const A = analysis();
+    this.pitWanted = true;
+    if (this.start !== A.trap) { this.setStart(A.trap, true); return; }
+    if (this.bs.status === 'done') { this.pit = true; this.pitWanted = false; this.render(); }
+    else if (this.bs.status === 'idle') this.runBrute();
+  },
+  render() {
+    const A = analysis(), m = this.map, s = this.start, g = A.runs[s], bs = this.bs, n = N();
+    const done = bs.status === 'done', totalPerms = fact(n - 1);
+    m.layout(); m.clear(); m.setAll('visited'); m.setState(s, 'current'); m.clearNums(); m.placeTruck({ x: -200, y: -200 }, false);
+    g.path.forEach((id, k) => m.setNum(id, k + 1));
+    if (done) m.poly('opt', bs.total_best === g.total ? g.path : bs.path, 'e-opt', RET());   // 貪婪本身就是最佳時，兩條線重疊
+    const pe = pitEdge(g), info = $('#s5pitinfo');
+    const showPit = this.pit && done;
+    if (showPit) m.line('opt', pe.from, pe.to, 'e-pit');
+    m.poly('route', g.path, 'e-route', RET());
+    if (showPit) {
+      m.edgeLabel('hover', pe.from, pe.to, `繞遠路 ${pe.time} 分`, 'hot');
+      const avg = g.total / g.steps.length;
+      info.classList.add('show');
+      info.innerHTML = `<b class="m">踩坑邊：${nm(pe.from)} → ${nm(pe.to)}，${pe.time} 分</b>　本路線平均每段 ${avg.toFixed(1)} 分，這段多了 <b class="y">${Math.round((pe.time / avg - 1) * 100)}%</b>。前面一路挑最近的，最後只剩遠的站可去。`;
+    } else info.classList.remove('show');
+    // 進度與數字卡片
+    const pct = bs.status === 'idle' ? 0 : bs.done / bs.total * 100;
+    $('#s5prog').style.width = pct + '%';
+    $('#s5progtxt').textContent = bs.status === 'idle' ? `尚未執行（固定起點，${n - 1}! = ${fmt(totalPerms)} 種）`
+      : bs.status === 'running' ? `已算 ${fmt(bs.done)} / ${fmt(bs.total)} 條（${pct.toFixed(0)}%）`
+      : `完成：${fmt(bs.total)} 條｜純計算 ${bs.cpu < 1 ? '<1' : bs.cpu.toFixed(0)} ms（分批讓出畫面，歷時 ${(bs.wall / 1000).toFixed(1)} 秒）`;
+    $('#c5g').innerHTML = `${g.total}<small> 分</small>`;
+    $('#c5o').innerHTML = done ? `${bs.total_best}<small> 分</small>` : '—';
+    const gap = done ? (g.total - bs.total_best) / bs.total_best * 100 : null;
+    $('#c5d').innerHTML = done ? (gap < 1e-9 ? '<span class="t">0%</span><small> 剛好最佳</small>' : `<span class="m">+${gap.toFixed(1)}%</span><small> 多 ${g.total - bs.total_best} 分</small>`) : '—';
+    $('#c5n').innerHTML = `<span class="y">${g.ops}</span><small> 次</small> vs <span class="m">${fmt(totalPerms)}</span><small> 條</small>`;
+    $('#s5run').textContent = bs.status === 'running' ? '⏩ 直接算完' : '▶ 暴力枚舉（空白鍵）';
+    // 結論三點（依目前資料動態）
+    const close = A.runs.filter((_, i) => A.gap(i) < 0.10).length, tr = A.trap, tg = A.gap(tr) * 100;
+    $('#s5c1').textContent = `每步只挑最近的：單起點 O(n²)，${n} 站只要 ${g.ops} 次比較。`;
+    $('#s5c2').textContent = `${n} 個起點中，有 ${close} 個離最佳解不到 10%。`;
+    $('#s5c3').textContent = tg < 1e-9 ? '目前資料每個起點都剛好最佳，但不保證一直如此。' : `最差起點（${nm(tr)}）多花 ${tg.toFixed(1)}%：最後被迫繞遠路。`;
+  },
+  onShow() { this.render(); },
+};
+
+/* =====================================================================
+   第 6 幕：複雜度成長
+   ===================================================================== */
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const sup = k => String(k).split('').map(c => SUP[+c]).join('');
+function bigFmt(x) {
+  if (x < 1e12) return fmt(Math.round(x));
+  const e = Math.floor(Math.log10(x)), mnt = x / Math.pow(10, e);
+  return `${mnt.toFixed(1)} × 10${sup(e)}`;
+}
+function human(sec) {
+  if (sec < 1e-3) return `${(sec * 1e6).toFixed(sec * 1e6 < 10 ? 1 : 0)} 微秒`;
+  if (sec < 1) return `${(sec * 1e3).toFixed(sec * 1e3 < 10 ? 1 : 0)} 毫秒`;
+  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)} 秒`;
+  if (sec < 3600) return `${(sec / 60).toFixed(1)} 分鐘`;
+  if (sec < 86400) return `${(sec / 3600).toFixed(1)} 小時`;
+  if (sec < 365.25 * 86400) return `${(sec / 86400).toFixed(1)} 天`;
+  const y = sec / (365.25 * 86400);
+  return `${y < 100 ? y.toFixed(1) : fmt(Math.round(y))} 年`;
+}
+scenes[6] = {
+  init() {
+    $('#s6n').addEventListener('input', () => this.render());
+    $('#s6n').value = 8; this.render();
+  },
+  render() {
+    const n = +$('#s6n').value, RATE = 1e8;
+    $('#s6nv').textContent = n;
+    const o1 = n * n, o2 = n * n * n, o3 = fact(n - 1);
+    [[1, o1], [2, o2], [3, o3]].forEach(([k, o]) => {
+      $('#s6o' + k).textContent = bigFmt(o);
+      $('#s6t' + k).textContent = '≈ ' + human(o / RATE);
+    });
+    $('#s6t3').style.color = o3 / RATE > 3600 ? 'var(--magenta)' : 'var(--text)';
+    const msg = $('#s6msg');
+    msg.textContent = o3 / RATE >= 86400 * 30 ? `n = ${n}：暴力法要算 ${human(o3 / RATE)}，等不起！` : o3 / RATE >= 1 ? `n = ${n}：暴力法已經開始吃力` : `n = ${n}：暴力法還撐得住`;
+    msg.style.color = o3 / RATE >= 3600 ? 'var(--magenta)' : 'var(--teal)';
+    this.chart(n);
+  },
+  chart(nCur) {
+    const W = 1790, H = 590, L = 110, R = 150, T = 18, B = 50, X0 = 5, X1 = 20, Y1 = 18;
+    const x = n => L + (n - X0) / (X1 - X0) * (W - L - R);
+    const y = v => T + (1 - Math.log10(Math.max(v, 1)) / Y1) * (H - T - B);
+    const tx = (attrs, s) => sv('text', attrs, document.createTextNode(s));
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': '三種演算法的運算量成長曲線（對數座標）' });
+    for (let k = 0; k <= Y1; k += 3) {
+      svg.append(sv('line', { x1: L, x2: W - R, y1: y(10 ** k), y2: y(10 ** k), stroke: '#E2E8F0', 'stroke-width': 1.5 }));
+      svg.append(tx({ x: L - 12, y: y(10 ** k) + 7, 'text-anchor': 'end', fill: '#334155', 'font-size': 20, 'font-family': 'Consolas,monospace' }, k === 0 ? '1' : '10' + sup(k)));
+    }
+    for (let n = X0; n <= X1; n++) svg.append(tx({ x: x(n), y: H - 14, 'text-anchor': 'middle', fill: n === nCur ? '#D97706' : '#334155', 'font-size': 20, 'font-weight': n === nCur ? 800 : 500, 'font-family': 'Consolas,monospace' }, String(n)));
+    svg.append(tx({ x: W - R + 36, y: H - 14, fill: '#334155', 'font-size': 20 }, '站點數 n'));
+    const RATE = 1e8;
+    [['1 秒', RATE], ['1 小時', RATE * 3600], ['1 天', RATE * 86400], ['1 年', RATE * 86400 * 365.25]].forEach(([t, v]) => {
+      svg.append(sv('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#64748B', 'stroke-width': 2, 'stroke-dasharray': '4 8' }));
+      svg.append(tx({ x: L + 10, y: y(v) - 6, fill: '#1E293B', 'font-size': 20, 'font-weight': 700 }, '— ' + t));
+    });
+    const series = [['#D97706', k => k * k, 'O(n²)'], ['#0F766E', k => k ** 3, 'O(n³)'], ['#BE185D', k => fact(k - 1), 'O((n−1)!)']];
+    series.forEach(([c, f, lab], si) => {
+      const pts = []; for (let k = X0; k <= X1; k++) pts.push(`${x(k)},${y(f(k))}`);
+      svg.append(sv('polyline', { points: pts.join(' '), fill: 'none', stroke: c, 'stroke-width': 5, 'stroke-linejoin': 'round' }));
+      svg.append(tx({ x: x(X1) + 12, y: y(f(X1)) + (si === 0 ? 26 : si === 1 ? -4 : 7), fill: c, 'font-size': 22, 'font-weight': 800 }, lab));
+    });
+    svg.append(sv('line', { x1: x(nCur), x2: x(nCur), y1: T, y2: H - B, stroke: '#0F172A', 'stroke-width': 2, 'stroke-dasharray': '6 6', opacity: .8 }));
+    series.forEach(([c, f]) => svg.append(sv('circle', { cx: x(nCur), cy: y(f(nCur)), r: 9, fill: c, stroke: '#FFFFFF', 'stroke-width': 3 })));
+    $('#s6chart').replaceChildren(svg);
+  },
+  refresh() { },
+  onShow() { this.render(); },
+};
+
+/* =====================================================================
+   第 7 幕：互動沙盒
+   ===================================================================== */
+scenes[7] = {
+  init() {
+    this.map = new MapView($('#map7'), { W: 1000, H: 660, padX: 100, padY: 90, draggable: true, opt: true });
+    this.map.onMove = () => this.renderMap();
+    const g = $('#mx7'), n = N(); this.inputs = [];
+    g.append(h('div'));
+    for (let j = 0; j < n; j++) g.append(h('div', { class: 'mh' }, sh(j)));
+    for (let i = 0; i < n; i++) {
+      g.append(h('div', { class: 'mh' }, sh(i))); this.inputs.push([]);
+      for (let j = 0; j < n; j++) {
+        const inp = h('input', { class: 'mi', value: S.data.matrix[i][j], inputmode: 'numeric', 'aria-label': `${nm(i)} 到 ${nm(j)} 分鐘` });
+        if (i === j) inp.readOnly = true;
+        else {
+          inp.addEventListener('change', () => this.edit(i, j, inp));
+          inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') inp.blur(); });
+          inp.addEventListener('focus', () => inp.select());
+        }
+        g.append(inp); this.inputs[i].push(inp);
+      }
+    }
+    $('#s7rand').addEventListener('click', () => this.random());
+    $('#s7reset').addEventListener('click', () => { S.data = clone(DEFAULT); dataChanged(); this.msg('已還原預設資料', 'good'); });
+    $('#s7recalc').addEventListener('click', () => this.recalc());
+    $('#s7export').addEventListener('click', () => this.export());
+    this.refresh();
+  },
+  msg(t, cls) { const e = $('#s7msg'); e.textContent = t; e.className = cls || ''; },
+  edit(i, j, inp) {
+    const v = inp.value.trim();
+    if (!/^[1-9]\d{0,2}$/.test(v)) {
+      inp.classList.add('bad'); this.msg(`「${v || '空白'}」不是正整數，請輸入 1~999 的整數分鐘`, 'err');
+      setTimeout(() => { inp.classList.remove('bad'); inp.value = S.data.matrix[i][j]; }, 900);
+      return;
+    }
+    S.data.matrix[i][j] = S.data.matrix[j][i] = +v;
+    dataChanged();
+    this.msg(`已更新 ${nm(i)} ↔ ${nm(j)} = ${v} 分（對稱格同步）`, 'good');
+  },
+  random() {
+    const m = S.data.matrix, n = N();
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m[i][j] = m[j][i] = 3 + Math.floor(Math.random() * 23);
+    dataChanged(); this.msg('已隨機產生（對稱、3~25 分鐘）', 'good');
+  },
+  recalc() {
+    const st = S.data.stations, m = S.data.matrix, n = N();
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const d = Math.hypot(st[i].x - st[j].x, st[i].y - st[j].y);
+      m[i][j] = m[j][i] = clamp(Math.round(d * 0.27), 3, 25);
+    }
+    dataChanged(); this.msg('已依目前站點座標重算矩陣（距離 × 0.27，限 3~25 分鐘）', 'good');
+  },
+  export() {
+    const obj = { config: { RETURN_TO_START: RET() }, stations: S.data.stations, matrix: S.data.matrix };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+    const a = h('a', { href: url, download: 'data.json' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    this.msg('已匯出 data.json → 放到 tsp_greedy.py 旁邊執行即可交叉驗證', 'good');
+  },
+  refresh() {
+    this.map.layout();
+    S.data.matrix.forEach((row, i) => row.forEach((v, j) => {
+      const inp = this.inputs[i][j]; if (document.activeElement !== inp) inp.value = v;
+      if (i !== j) { const hc = heatColor(v, 3, 25); inp.style.background = hc.bg; inp.style.color = hc.fg; }
+    }));
+    this.renderMap(); this.renderRes();
+  },
+  renderMap() {
+    const A = analysis(), m = this.map, b = A.best, g = A.runs[b];
+    m.clear(); m.setAll('visited'); m.setState(b, 'current'); m.clearNums(); m.placeTruck({ x: -200, y: -200 }, false);
+    g.path.forEach((id, k) => m.setNum(id, k + 1));
+    m.poly('opt', A.brute(b).total === g.total ? g.path : A.brute(b).path, 'e-opt', RET());
+    m.poly('route', g.path, 'e-route', RET());
+  },
+  renderRes() {
+    const A = analysis(), b = A.best, g = A.runs[b], o = A.brute(b), gap = A.gap(b) * 100, tr = A.trap;
+    const rows = [
+      ['最佳出發站', `${nm(b)}（${g.total} 分）`],
+      ['貪婪路線', routeIds(g.path).map(sh).join(' → ')],
+      ['暴力最佳解', `${o.total} 分（${fmt(o.count)} 種排列）`],
+      ['與最佳差距', gap < 1e-9 ? '0%（貪婪剛好找到最佳解）' : `+${gap.toFixed(1)}%`],
+      ['最差起點', `${nm(tr)}：${A.runs[tr].total} 分（比最佳 +${(A.gap(tr) * 100).toFixed(1)}%）`],
+    ];
+    $('#s7res').replaceChildren(...rows.flatMap(([k, v]) => [h('b', {}, k), h('span', {}, v)]));
+  },
+  onShow() { this.map.layout(); this.refresh(); },
+};
+
+/* =====================================================================
+   第 8 幕：Python 對照與結論
+   ===================================================================== */
+scenes[8] = {
+  PROMPT: 'PS youbike-tsp> ', CMD: 'python tsp_greedy.py',
+  running: false, finished: false, cmdN: 0, lineN: 0, paused: false, timer: 0,
+  init() {
+    $('#s8run').addEventListener('click', () => this.primary());
+    this.render();
+  },
+  refresh() { this.reset(); },
+  reset() { clearTimeout(this.timer); this.running = false; this.finished = false; this.cmdN = 0; this.lineN = 0; this.paused = false; this.render(); },
+  /* Demo：打指令 → 逐行印出 Python 輸出；每印出一個起點，網頁表格那列就打勾比對 */
+  primary() {
+    if (this.running) { this.finish(); return; }
+    this.reset(); this.running = true; this.step();
+  },
+  step() {
+    const lines = PY_TEXT.split('\n'), fast = reduced();
+    if (this.cmdN < this.CMD.length) { this.cmdN++; this.paint(); this.timer = setTimeout(() => this.step(), fast ? 0 : 45); return; }
+    if (!this.paused) { this.paused = true; this.timer = setTimeout(() => this.step(), fast ? 0 : 350); return; }
+    if (this.lineN < lines.length) { const l = lines[this.lineN++]; this.paint(); this.timer = setTimeout(() => this.step(), fast ? 0 : (l ? 140 : 50)); return; }
+    this.running = false; this.finished = true; this.paint();
+  },
+  finish() {
+    clearTimeout(this.timer);
+    this.cmdN = this.CMD.length; this.lineN = PY_TEXT.split('\n').length; this.paused = true;
+    this.running = false; this.finished = true; this.paint();
+  },
+  render() {
+    const A = analysis();
+    const tb = $('#s8tbl');
+    tb.replaceChildren(h('tr', {}, h('th', {}, '起點'), h('th', {}, '貪婪路線'), h('th', { style: 'text-align:right' }, '總計'), h('th', { style: 'text-align:center' }, 'Python')));
+    this.pyCells = [];
+    A.runs.forEach((r, i) => {
+      const c = h('td', { class: 'py' }, '—');
+      this.pyCells.push(c);
+      tb.append(h('tr', { class: i === A.best ? 'best' : '' },
+        h('td', {}, `${i} ${sh(i)}${i === A.best ? ' ★' : ''}`), h('td', {}, routeIds(r.path).map(sh).join('→')), h('td', { class: 'n' }, String(r.total)), c));
+    });
+    const b = A.runs[A.best], tr = A.trap, n = N();
+    $('#s8c1').innerHTML = `① 貪婪＝每步挑最近：單起點 <span class="y">O(n²)</span>，全起點 <span class="t">O(n³)</span>`;
+    $('#s8c2').innerHTML = `② ${n} 個起點全跑一次：最佳出發站 <span class="y">${nm(A.best)}</span>（${b.total} 分）`;
+    $('#s8c3').innerHTML = `③ 只求近似解：最差起點多花 <span class="m">${(A.gap(tr) * 100).toFixed(1)}%</span>，站一多暴力法就算不完`;
+    this.paint();
+  },
+  paint() {
+    const A = analysis(), lines = PY_TEXT.split('\n'), shown = lines.slice(0, this.lineN);
+    const term = $('#s8term');
+    if (this.cmdN === 0 && !this.running) term.textContent = this.PROMPT + '▌\n\n（按空白鍵或右上角按鈕：執行 tsp_greedy.py）';
+    else term.textContent = this.PROMPT + this.CMD.slice(0, this.cmdN) + (this.finished ? '' : '▌') + '\n' + shown.join('\n') + (this.finished ? '\n' + this.PROMPT + '▌' : '');
+    // 逐列比對：Python 印出的第 k 個起點 == 網頁算的第 k 個起點？
+    const seen = {};
+    shown.forEach(l => {
+      const m = l.match(/^起點 (\d+) .+：([\d→]+)\s+共 (\d+) 分/);
+      if (m) seen[+m[1]] = { route: m[2], total: +m[3] };
+    });
+    this.pyCells.forEach((c, i) => {
+      const p = seen[i], r = A.runs[i];
+      if (!p) { c.textContent = '—'; c.className = 'py'; return; }
+      const ok = p.route === routeIds(r.path).join('→') && p.total === r.total;
+      c.textContent = ok ? '✔' : '✗'; c.className = 'py ' + (ok ? 'ok' : 'bad');
+    });
+    const same = JSON.stringify(S.data.matrix) === JSON.stringify(DEFAULT.matrix) && RET() === PY_REF.returnToStart;
+    const ok = $('#s8ok');
+    if (!same) {
+      ok.className = 'okline warn';
+      ok.textContent = '⚠ 資料已在沙盒修改：右側 Python 輸出是預設資料的結果；請匯出 JSON，重新執行 tsp_greedy.py 再比對';
+    } else if (!this.finished) {
+      ok.className = 'okline warn';
+      ok.textContent = this.running ? '執行中…' : '按空白鍵執行 Python，逐列比對網頁結果';
+    } else {
+      const br = A.brute(0);
+      const eq = A.runs.every((r, i) => JSON.stringify(r.path) === JSON.stringify(PY_REF.runs[i].path) && r.total === PY_REF.runs[i].total)
+        && A.best === PY_REF.best && br.total === PY_REF.brute.total && JSON.stringify(br.path) === JSON.stringify(PY_REF.brute.path);
+      ok.className = 'okline';
+      ok.textContent = eq ? '兩邊結果一致 ✔　（8 個起點的路線與總時間、最佳出發站、暴力最佳解全部相同）' : '✗ 兩邊結果不一致，請檢查資料或規則（平手取編號小者、是否回到起點）';
+    }
+    $('#s8run').textContent = this.running ? '⏩ 直接顯示結果' : this.finished ? '↻ 再執行一次' : '▶ 執行 Demo（空白鍵）';
+  },
+  onShow() { this.paint(); },
+  onHide() { if (this.running) this.finish(); },
+};
+
+/* ---------- 啟動 ---------- */
+for (let k = 1; k <= 8; k++) scenes[k].init();
+const first = parseInt(location.hash.slice(1), 10);
+go(first >= 1 && first <= 8 ? first : 1);
+window.__app = { S, scenes, go, analysis };   // 方便在 console / 自動化測試中檢查
+})();
+</script>
+</body>
+</html>
